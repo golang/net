@@ -108,6 +108,12 @@ In security contexts, if trust decisions are being made using the tokenized or
 parsed content, the input must be re-serialized (for instance by using Render or
 Token.String) in order for those trust decisions to hold, as the process of
 tokenization or parsing may alter the content.
+
+While this package is intended to correctly parse even untrusted inputs,
+crashes or excessive resource consumption in tokenization or parsing are
+not handled as security bugs (although they may be bugs).
+It is possible for a small HTML document to produce a large DOM tree;
+defending against this is out of scope for this package.
 */
 package html // import "golang.org/x/net/html"
 
