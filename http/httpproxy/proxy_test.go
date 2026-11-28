@@ -214,6 +214,31 @@ var proxyForURLTests = []proxyForURLTest{{
 	},
 	req:  "http://[1000::%25.example.com]:123",
 	want: "http://proxy",
+}, {
+	cfg: httpproxy.Config{
+		HTTPProxy: "http://username:pass@myproxyserver.com:8080",
+	},
+	want: "http://username:pass@myproxyserver.com:8080",
+}, {
+	cfg: httpproxy.Config{
+		HTTPSProxy: "http://username:pässword@myproxyserver.com:8080",
+	},
+	req:     "https://example.com/",
+	want:    "<nil>",
+	wanterr: errors.New(`invalid proxy address "http://username:pässword@myproxyserver.com:8080": parse "http://username:pässword@myproxyserver.com:8080": net/url: invalid userinfo`),
+}, {
+	cfg: httpproxy.Config{
+		HTTPSProxy: "http://username:pässword@myproxyserver.com:8080",
+		NoProxy:    "example.com",
+	},
+	req:  "https://example.com/",
+	want: "<nil>",
+}, {
+	cfg: httpproxy.Config{
+		HTTPProxy: "http://proxy:8080 ",
+	},
+	want:    "<nil>",
+	wanterr: errors.New(`invalid proxy address "http://proxy:8080 ": parse "http://proxy:8080 ": invalid port ":8080 " after host`),
 },
 }
 
