@@ -278,6 +278,17 @@ func TestPublicSuffix(t *testing.T) {
 	}
 }
 
+func TestPublicSuffixAllocs(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping in short mode")
+	}
+	for _, domain := range []string{"www.example.com", "foo.bar.github.io"} {
+		if n := testing.AllocsPerRun(100, func() { PublicSuffix(domain) }); n != 0 {
+			t.Errorf("PublicSuffix(%q): got %v allocs, want 0", domain, n)
+		}
+	}
+}
+
 func TestSlowPublicSuffix(t *testing.T) {
 	for _, tc := range publicSuffixTestCases {
 		gotPS, gotICANN := slowPublicSuffix(tc.domain)
