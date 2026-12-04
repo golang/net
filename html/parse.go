@@ -2141,16 +2141,15 @@ func parseForeignContent(p *parser) bool {
 			p.acknowledgeSelfClosingTag()
 		}
 	case EndTagToken:
-		if strings.EqualFold(p.oe[len(p.oe)-1].Data, p.tok.Data) {
-			p.oe = p.oe[:len(p.oe)-1]
-			return true
-		}
-		for i := len(p.oe) - 1; i >= 0; i-- {
+		// Never pop the topmost element. When parsing a fragment with a
+		// foreign context element, it is the root html element, and an
+		// </html> end tag would otherwise leave the stack empty.
+		for i := len(p.oe) - 1; i > 0; i-- {
 			if strings.EqualFold(p.oe[i].Data, p.tok.Data) {
 				p.oe = p.oe[:i]
 				return true
 			}
-			if i > 0 && p.oe[i-1].Namespace == "" {
+			if p.oe[i-1].Namespace == "" {
 				break
 			}
 		}
