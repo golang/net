@@ -50,8 +50,10 @@ func parseDoctype(s string) (n *Node, quirks bool) {
 		q := strings.IndexRune(s, rune(quote))
 		var id string
 		if q == -1 {
+			// A missing closing quote sets the force-quirks flag.
 			id = s
 			s = ""
+			quirks = true
 		} else {
 			id = s[:q]
 			s = s[q+1:]
@@ -64,13 +66,18 @@ func parseDoctype(s string) (n *Node, quirks bool) {
 		}
 	}
 
+	if key == "system" && len(n.Attr) == 1 && s == "" {
+		// The system identifier may be left out after a public identifier.
+		key = ""
+	}
+
 	if key != "" || s != "" {
 		quirks = true
 	} else if len(n.Attr) > 0 {
 		if n.Attr[0].Key == "public" {
 			public := strings.ToLower(n.Attr[0].Val)
 			switch public {
-			case "-//w3o//dtd w3 html strict 3.0//en//", "-/w3d/dtd html 4.0 transitional/en", "html":
+			case "-//w3o//dtd w3 html strict 3.0//en//", "-/w3c/dtd html 4.0 transitional/en", "html":
 				quirks = true
 			default:
 				for _, q := range quirkyIDs {
