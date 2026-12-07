@@ -132,7 +132,7 @@ func runUDPTest(t *testing.T, f func(t *testing.T, u udpTest)) {
 					t.Skipf("%v: no support for mapping IPv4 address to IPv6", runtime.GOOS)
 				}
 			}
-			if runtime.GOARCH == "wasm" && test.srcNet == "udp6" {
+			if (runtime.GOARCH == "wasm" || runtime.GOARCH == "wasm32") && test.srcNet == "udp6" {
 				t.Skipf("%v: IPv6 tests fail when using wasm fake net", runtime.GOARCH)
 			}
 
