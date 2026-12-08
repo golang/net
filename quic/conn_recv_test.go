@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"testing"
 	"testing/synctest"
+	"time"
 )
 
 func TestConnReceiveAckForUnsentPacket(t *testing.T) {
@@ -111,4 +112,64 @@ func TestConnReceiveInvalidFrameForPacket(t *testing.T) {
 			})
 	})
 	// There are currently no frames which may not be sent in a 1-RTT packet.
+}
+
+func TestConnReceivePacketNumberOutOfRange(t *testing.T) {
+	synctestSubtest(t, "Initial", func(t *testing.T) {
+		tc := newTestConn(t, serverSide)
+		tc.ignoreFrame(frameTypeAck)
+		tc.ignoreFrame(frameTypeCrypto)
+		tc.ignoreFrame(frameTypeNewConnectionID)
+		tc.writeFrames(packetTypeInitial,
+			debugFrameCrypto{
+				data: tc.cryptoDataIn[tls.QUICEncryptionLevelInitial],
+			})
+		tc.wantIdle("server finishes Initial flight")
+
+		tc.conn.runOnLoop(t.Context(), func(now time.Time, c *Conn) {
+			c.acks[initialSpace].seen.add(maxPacketNumber, maxPacketNumber+1)
+		})
+		tc.peerNextPacketNum[initialSpace] = maxPacketNumber + 1
+		tc.writeFrames(packetTypeInitial, debugFramePing{})
+		tc.wantFrame("out-of-range Initial packet number causes CONNECTION_CLOSE",
+			packetTypeInitial, debugFrameConnectionCloseTransport{
+				code: errProtocolViolation,
+			})
+	})
+	synctestSubtest(t, "1-RTT", func(t *testing.T) {
+		tc := newTestConn(t, serverSide)
+		tc.handshake()
+
+		tc.conn.runOnLoop(t.Context(), func(now time.Time, c *Conn) {
+			c.acks[appDataSpace].seen.add(maxPacketNumber, maxPacketNumber+1)
+		})
+		tc.peerNextPacketNum[appDataSpace] = maxPacketNumber + 1
+		tc.writeFrames(packetType1RTT, debugFramePing{})
+		tc.wantFrame("out-of-range 1-RTT packet number causes CONNECTION_CLOSE",
+			packetType1RTT, debugFrameConnectionCloseTransport{
+				code: errProtocolViolation,
+			})
+	})
+	synctestSubtest(t, "1-RTTKeyUpdate", func(t *testing.T) {
+		tc := newTestConn(t, serverSide)
+		tc.handshake()
+
+		tc.conn.runOnLoop(t.Context(), func(now time.Time, c *Conn) {
+			c.acks[appDataSpace].seen.add(maxPacketNumber, maxPacketNumber+1)
+		})
+		tc.peerNextPacketNum[appDataSpace] = maxPacketNumber + 1
+		tc.sendKeyNumber = 1
+		tc.sendKeyPhaseBit = true
+		tc.writeFrames(packetType1RTT, debugFramePing{})
+		tc.wantFrame("out-of-range 1-RTT packet number with key update causes CONNECTION_CLOSE",
+			packetType1RTT, debugFrameConnectionCloseTransport{
+				code: errProtocolViolation,
+			})
+		if got, want := tc.lastPacket.keyNumber, 0; got != want {
+			t.Errorf("CONNECTION_CLOSE sent with key %v, want %v", got, want)
+		}
+		if tc.lastPacket.keyPhaseBit {
+			t.Errorf("CONNECTION_CLOSE sent with key phase bit set")
+		}
+	})
 }

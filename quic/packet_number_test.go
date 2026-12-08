@@ -7,6 +7,7 @@ package quic
 import (
 	"bytes"
 	"encoding/binary"
+	"math"
 	"testing"
 )
 
@@ -180,4 +181,45 @@ func FuzzPacketNumber(f *testing.F) {
 			t.Fatalf("packet number length mismatch: pnum=%v largestAcked=%v encoded=%x len=%v", decoded, largestAcked, encoded, l)
 		}
 	})
+}
+
+func TestPacketNumberRange(t *testing.T) {
+	for size := 1; size <= 4; size++ {
+		hwin := packetNumber(1) << (uint(size)*8 - 1)
+		if got := decodePacketNumber(maxPacketNumber, 0, size); validPacketNumber(got) {
+			t.Errorf("decodePacketNumber(largest=0x%x, truncated=0x0, size=%v) = 0x%x, want out of range", maxPacketNumber, size, got)
+		}
+		if got := decodePacketNumber(maxPacketNumber, hwin, size); validPacketNumber(got) {
+			t.Errorf("decodePacketNumber(largest=0x%x, truncated=0x%x, size=%v) = 0x%x, want out of range", maxPacketNumber, hwin, size, got)
+		}
+		if got := decodePacketNumber(maxPacketNumber, hwin+1, size); !validPacketNumber(got) {
+			t.Errorf("decodePacketNumber(largest=0x%x, truncated=0x%x, size=%v) = 0x%x, want in range", maxPacketNumber, hwin+1, size, got)
+		}
+	}
+	for _, test := range []struct {
+		pnum packetNumber
+		want bool
+	}{{
+		pnum: math.MinInt64,
+		want: false,
+	}, {
+		pnum: -1,
+		want: false,
+	}, {
+		pnum: 0,
+		want: true,
+	}, {
+		pnum: maxPacketNumber,
+		want: true,
+	}, {
+		pnum: maxPacketNumber + 1,
+		want: false,
+	}, {
+		pnum: math.MaxInt64,
+		want: false,
+	}} {
+		if got, want := validPacketNumber(test.pnum), test.want; got != want {
+			t.Errorf("validPacketNumber(%v) = %v, want %v", test.pnum, got, want)
+		}
+	}
 }
