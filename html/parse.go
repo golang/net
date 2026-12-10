@@ -2244,7 +2244,7 @@ func (p *parser) parse() (err error) {
 	// Iterate until EOF. Any other error will cause an early return.
 	for err != io.EOF {
 		// CDATA sections are allowed only in foreign content.
-		n := p.oe.top()
+		n := p.adjustedCurrentNode()
 		p.tokenizer.AllowCDATA(n != nil && n.Namespace != "")
 		// Read and parse the next token.
 		p.tokenizer.Next()
