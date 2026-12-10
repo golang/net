@@ -427,20 +427,12 @@ func (k *updatingKeyPair) unprotect(pkt []byte, pnumOff int, pnumMax packetNumbe
 	// If the key phase bit matches and the packet number doesn't come after
 	// the start of an in-progress update, use the current phase.
 	// Otherwise, use the next phase.
+	updating := false
 	if hdr[0]&keyPhaseBit == k.phase && (!k.updating || pnum < k.minReceived) {
 		pay, err = k.r.pkt[0].unprotect(hdr, pay, pnum)
 	} else {
 		pay, err = k.r.pkt[1].unprotect(hdr, pay, pnum)
-		if err == nil {
-			if !k.updating {
-				// The peer has initiated a key update.
-				k.updating = true
-				k.minSent = maxPacketNumber
-				k.minReceived = pnum
-			} else {
-				k.minReceived = min(pnum, k.minReceived)
-			}
-		}
+		updating = true
 	}
 	if err != nil {
 		k.authFailures++
@@ -448,6 +440,22 @@ func (k *updatingKeyPair) unprotect(pkt []byte, pnumOff int, pnumMax packetNumbe
 			return nil, 0, localTransportError{code: errAEADLimitReached}
 		}
 		return nil, 0, err
+	}
+	if !validPacketNumber(pnum) {
+		return nil, 0, localTransportError{
+			code:   errProtocolViolation,
+			reason: "packet number out of range",
+		}
+	}
+	if updating {
+		if !k.updating {
+			// The peer has initiated a key update.
+			k.updating = true
+			k.minSent = maxPacketNumber
+			k.minReceived = pnum
+		} else {
+			k.minReceived = min(pnum, k.minReceived)
+		}
 	}
 	return pay, pnum, nil
 }
