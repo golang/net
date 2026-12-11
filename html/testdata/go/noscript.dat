@@ -1,0 +1,36 @@
+#data
+<noscript> x
+#errors
+#script-off
+#document
+| <html>
+|   <head>
+|     <noscript>
+|       " "
+|   <body>
+|     "x"
+
+#data
+<head><noscript>
+ x</noscript>
+#errors
+#script-off
+#document
+| <html>
+|   <head>
+|     <noscript>
+|       "
+ "
+|   <body>
+|     "x"
+
+#data
+<noscript> x
+#errors
+#script-on
+#document
+| <html>
+|   <head>
+|     <noscript>
+|       " x"
+|   <body>
