@@ -773,9 +773,13 @@ func inHeadNoscriptIM(p *parser) bool {
 		}
 	case TextToken:
 		s := strings.TrimLeft(p.tok.Data, whitespace)
-		if len(s) == 0 {
-			// It was all whitespace.
-			return inHeadIM(p)
+		if len(s) < len(p.tok.Data) {
+			// Add the initial whitespace to the current node.
+			p.addText(p.tok.Data[:len(p.tok.Data)-len(s)])
+			if s == "" {
+				return true
+			}
+			p.tok.Data = s
 		}
 	case CommentToken:
 		return inHeadIM(p)
