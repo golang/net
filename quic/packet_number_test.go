@@ -51,6 +51,21 @@ func TestDecodePacketNumber(t *testing.T) {
 		truncated: 0x9b32,
 		size:      2,
 		want:      0xa82f9b32,
+	}, {
+		largest:   maxPacketNumber,
+		truncated: 0,
+		size:      1,
+		want:      maxPacketNumber - 0xff,
+	}, {
+		largest:   maxPacketNumber,
+		truncated: 0x80,
+		size:      1,
+		want:      maxPacketNumber - 0x7f,
+	}, {
+		largest:   maxPacketNumber,
+		truncated: 0,
+		size:      4,
+		want:      maxPacketNumber - 0xffffffff,
 	}} {
 		got := decodePacketNumber(test.largest, test.truncated, test.size)
 		if got != test.want {
@@ -143,6 +158,9 @@ func FuzzPacketNumber(f *testing.F) {
 		}
 		truncatedIn := truncatedNumber(in)
 		decoded := decodePacketNumber(largestAcked, truncatedIn, len(in))
+		if decoded < 0 || decoded > maxPacketNumber {
+			t.Fatalf("decoded packet number out of range: input=%x largestAcked=%v decoded=0x%x", in, largestAcked, decoded)
+		}
 
 		// Check that the decoded packet number's least significant bits match the input.
 		var mask packetNumber
