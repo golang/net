@@ -258,6 +258,10 @@ func (d *Decoder) Write(p []byte) (n int, err error) {
 	}
 
 	for len(d.buf) > 0 {
+		// A block may start with up to two dynamic table size updates
+		// (RFC 7541, Section 4.2), so only a header field ends the
+		// start of the block.
+		sizeUpdate := d.buf[0]&224 == 32
 		err = d.parseHeaderFieldRepr()
 		if err == errNeedMore {
 			// Extra paranoia, making sure saveBuf won't
@@ -272,7 +276,9 @@ func (d *Decoder) Write(p []byte) (n int, err error) {
 			d.saveBuf.Write(d.buf)
 			return len(p), nil
 		}
-		d.firstField = false
+		if !sizeUpdate {
+			d.firstField = false
+		}
 		if err != nil {
 			break
 		}
