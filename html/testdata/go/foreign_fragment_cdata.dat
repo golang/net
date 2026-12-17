@@ -1,0 +1,40 @@
+#data
+<![CDATA[hello]]>
+#errors
+#document-fragment
+svg svg
+#document
+| "hello"
+
+#data
+<![CDATA[hello]]>
+#errors
+#document-fragment
+math math
+#document
+| "hello"
+
+#data
+a<![CDATA[<b>]]>c
+#errors
+#document-fragment
+svg desc
+#document
+| "a<b>c"
+
+#data
+<p><![CDATA[x]]></p>
+#errors
+#document-fragment
+svg foreignObject
+#document
+| <p>
+|   <!-- [CDATA[x]] -->
+
+#data
+<![CDATA[hello]]>
+#errors
+#document-fragment
+div
+#document
+| <!-- [CDATA[hello]] -->
