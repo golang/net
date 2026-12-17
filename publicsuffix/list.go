@@ -85,8 +85,10 @@ func (list) String() string {
 // domains like "foo.appspot.com" can be found at
 // https://wiki.mozilla.org/Public_Suffix_List/Use_Cases
 func PublicSuffix(domain string) (publicSuffix string, icann bool) {
-	if _, err := netip.ParseAddr(domain); err == nil {
-		return domain, false
+	if mightBeIPAddr(domain) {
+		if _, err := netip.ParseAddr(domain); err == nil {
+			return domain, false
+		}
 	}
 
 	lo, hi := uint32(0), uint32(numTLD)
@@ -137,6 +139,17 @@ loop:
 		return domain[1+strings.LastIndexByte(domain, '.'):], icann
 	}
 	return domain[suffix:], icann
+}
+
+// mightBeIPAddr reports whether s could be an IP address: an IPv4 address
+// always ends in a digit and an IPv6 address always contains a colon.
+// PublicSuffix uses it to avoid calling netip.ParseAddr for ordinary domain
+// names, because ParseAddr allocates an error for every string it rejects.
+func mightBeIPAddr(s string) bool {
+	if n := len(s); n > 0 && '0' <= s[n-1] && s[n-1] <= '9' {
+		return true
+	}
+	return strings.IndexByte(s, ':') >= 0
 }
 
 const notFound uint32 = 1<<32 - 1
