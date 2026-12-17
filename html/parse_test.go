@@ -484,6 +484,46 @@ func TestParseFragmentForeignContentTemplates(t *testing.T) {
 	}
 }
 
+func TestParseFragmentForeignContextEndHTML(t *testing.T) {
+	tests := []struct {
+		context *Node
+		src     string
+		want    string
+	}{
+		{
+			&Node{Type: ElementNode, Data: "math", DataAtom: atom.Math, Namespace: "math"},
+			"</html>x",
+			"x",
+		},
+		{
+			&Node{Type: ElementNode, Data: "svg", DataAtom: atom.Svg, Namespace: "svg"},
+			"<p>a</p></html>b",
+			"<p>a</p>b",
+		},
+		{
+			&Node{Type: ElementNode, Data: "mi", DataAtom: atom.Mi, Namespace: "math"},
+			"<mn>1</mn></html><mn>2</mn>",
+			"<mn>1</mn><mn>2</mn>",
+		},
+	}
+	for _, tc := range tests {
+		nodes, err := ParseFragment(strings.NewReader(tc.src), tc.context)
+		if err != nil {
+			t.Errorf("ParseFragment(%q) in <%s>: %v", tc.src, tc.context.Data, err)
+			continue
+		}
+		var b strings.Builder
+		for _, n := range nodes {
+			if err := Render(&b, n); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := b.String(); got != tc.want {
+			t.Errorf("ParseFragment(%q) in <%s> = %q, want %q", tc.src, tc.context.Data, got, tc.want)
+		}
+	}
+}
+
 func TestSearchTagClosesP(t *testing.T) {
 	data := `<p>Unclosed paragraph<search>Search content</search>`
 	node, err := Parse(strings.NewReader(data))
