@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"testing"
 	"testing/synctest"
+	"time"
 )
 
 func TestConnReceiveAckForUnsentPacket(t *testing.T) {
@@ -111,4 +112,33 @@ func TestConnReceiveInvalidFrameForPacket(t *testing.T) {
 			})
 	})
 	// There are currently no frames which may not be sent in a 1-RTT packet.
+}
+
+// Issue #83446: A packet number past the end of the packet number space
+// is not decoded as one, and does not cause an ACK we cannot encode.
+func TestConnReceivePacketNumberPastMax(t *testing.T) {
+	for _, ptype := range []packetType{packetTypeInitial, packetType1RTT} {
+		synctestSubtest(t, ptype.String(), func(t *testing.T) {
+			tc := newTestConn(t, serverSide)
+			tc.ignoreFrame(frameTypeAck)
+			if ptype == packetTypeInitial {
+				tc.ignoreFrame(frameTypeCrypto)
+				tc.ignoreFrame(frameTypeNewConnectionID)
+				tc.writeFrames(packetTypeInitial,
+					debugFrameCrypto{
+						data: tc.cryptoDataIn[tls.QUICEncryptionLevelInitial],
+					})
+				tc.wantIdle("server finishes Initial flight")
+			} else {
+				tc.handshake()
+			}
+			space := spaceForPacketType(ptype)
+			tc.conn.runOnLoop(t.Context(), func(now time.Time, c *Conn) {
+				c.acks[space].seen.add(maxPacketNumber, maxPacketNumber+1)
+			})
+			tc.peerNextPacketNum[space] = maxPacketNumber + 1
+			tc.writeFrames(ptype, debugFramePing{})
+			tc.wantIdle("packet numbered past maxPacketNumber is dropped")
+		})
+	}
 }
