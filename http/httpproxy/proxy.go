@@ -68,8 +68,14 @@ type config struct {
 	// httpsProxy is the parsed URL of the HTTPSProxy if defined.
 	httpsProxy *url.URL
 
+	// httpsProxyErr is set when HTTPSProxy is not a usable proxy URL.
+	httpsProxyErr error
+
 	// httpProxy is the parsed URL of the HTTPProxy if defined.
 	httpProxy *url.URL
+
+	// httpProxyErr is set when HTTPProxy is not a usable proxy URL.
+	httpProxyErr error
 
 	// ipMatchers represent all values in the NoProxy that are IP address
 	// prefixes or an IP address in CIDR notation.
@@ -86,8 +92,8 @@ type config struct {
 // lowercase versions are prioritized.
 //
 // The environment values may be either a complete URL or a
-// "host[:port]", in which case the "http" scheme is assumed. An error
-// is returned if the value is a different form.
+// "host[:port]", in which case the "http" scheme is assumed.
+// ProxyFunc reports an error when a value is a different form.
 func FromEnvironment() *Config {
 	return &Config{
 		HTTPProxy:  getEnvAny("http_proxy", "HTTP_PROXY"),
@@ -112,7 +118,8 @@ func getEnvAny(names ...string) string {
 //
 // A nil URL and nil error are returned if no proxy is defined in the
 // environment, or a proxy should not be used for the given request, as
-// defined by NO_PROXY.
+// defined by NO_PROXY. An invalid proxy URL is an error when that proxy
+// would be used.
 //
 // As a special case, if reqURL.Host is "localhost" or a loopback address
 // (with or without a port number), then a nil URL and nil error will be returned.
@@ -127,21 +134,26 @@ func (cfg *Config) ProxyFunc() func(reqURL *url.URL) (*url.URL, error) {
 
 func (cfg *config) proxyForURL(reqURL *url.URL) (*url.URL, error) {
 	var proxy *url.URL
+	var proxyErr error
 	if reqURL.Scheme == "https" {
 		proxy = cfg.httpsProxy
+		proxyErr = cfg.httpsProxyErr
 	} else if reqURL.Scheme == "http" {
-		proxy = cfg.httpProxy
-		if proxy != nil && cfg.CGI {
+		if cfg.CGI && cfg.HTTPProxy != "" {
 			return nil, errors.New("refusing to use HTTP_PROXY value in CGI environment; see golang.org/s/cgihttpproxy")
 		}
+		proxy = cfg.httpProxy
+		proxyErr = cfg.httpProxyErr
 	}
-	if proxy == nil {
+	if proxy == nil && proxyErr == nil {
 		return nil, nil
 	}
 	if !cfg.useProxy(canonicalAddr(reqURL)) {
 		return nil, nil
 	}
-
+	if proxyErr != nil {
+		return nil, proxyErr
+	}
 	return proxy, nil
 }
 
@@ -151,16 +163,24 @@ func parseProxy(proxy string) (*url.URL, error) {
 	}
 
 	proxyURL, err := url.Parse(proxy)
-	if err != nil || proxyURL.Scheme == "" || proxyURL.Host == "" {
-		// proxy was bogus. Try prepending "http://" to it and
-		// see if that parses correctly. If not, we fall
-		// through and complain about the original one.
-		if proxyURL, err := url.Parse("http://" + proxy); err == nil {
-			return proxyURL, nil
+	if err == nil && proxyURL.Scheme != "" && proxyURL.Host != "" {
+		return proxyURL, nil
+	}
+	got, err2 := url.Parse("http://" + proxy)
+	if strings.Contains(proxy, "://") {
+		if err2 != nil {
+			return nil, nil
 		}
+		if err != nil {
+			return nil, fmt.Errorf("invalid proxy address %q: %v", proxy, err)
+		}
+		return nil, fmt.Errorf("invalid proxy address %q: missing host", proxy)
+	}
+	if err2 == nil {
+		return got, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("invalid proxy address %q: %v", proxy, err)
+		return nil, nil
 	}
 	return proxyURL, nil
 }
@@ -206,12 +226,8 @@ func (cfg *config) useProxy(addr string) bool {
 }
 
 func (c *config) init() {
-	if parsed, err := parseProxy(c.HTTPProxy); err == nil {
-		c.httpProxy = parsed
-	}
-	if parsed, err := parseProxy(c.HTTPSProxy); err == nil {
-		c.httpsProxy = parsed
-	}
+	c.httpProxy, c.httpProxyErr = parseProxy(c.HTTPProxy)
+	c.httpsProxy, c.httpsProxyErr = parseProxy(c.HTTPSProxy)
 
 	for _, p := range strings.Split(c.NoProxy, ",") {
 		p = strings.ToLower(strings.TrimSpace(p))
