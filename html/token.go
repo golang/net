@@ -502,7 +502,7 @@ scriptDataEscapedLessThanSign:
 		goto scriptDataDoubleEscapeStart
 	}
 	z.raw.end--
-	goto scriptData
+	goto scriptDataEscaped
 
 scriptDataEscapedEndTagOpen:
 	if z.readRawEndTag() || z.err != nil {
