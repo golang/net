@@ -892,7 +892,7 @@ func (p *Parser) CNAMEResource() (CNAMEResource, error) {
 	if !p.resHeaderValid || p.resHeaderType != TypeCNAME {
 		return CNAMEResource{}, ErrNotStarted
 	}
-	r, err := unpackCNAMEResource(p.msg, p.off)
+	r, err := unpackCNAMEResource(p.msg, p.off, p.resHeaderLength)
 	if err != nil {
 		return CNAMEResource{}, err
 	}
@@ -910,7 +910,7 @@ func (p *Parser) MXResource() (MXResource, error) {
 	if !p.resHeaderValid || p.resHeaderType != TypeMX {
 		return MXResource{}, ErrNotStarted
 	}
-	r, err := unpackMXResource(p.msg, p.off)
+	r, err := unpackMXResource(p.msg, p.off, p.resHeaderLength)
 	if err != nil {
 		return MXResource{}, err
 	}
@@ -928,7 +928,7 @@ func (p *Parser) NSResource() (NSResource, error) {
 	if !p.resHeaderValid || p.resHeaderType != TypeNS {
 		return NSResource{}, ErrNotStarted
 	}
-	r, err := unpackNSResource(p.msg, p.off)
+	r, err := unpackNSResource(p.msg, p.off, p.resHeaderLength)
 	if err != nil {
 		return NSResource{}, err
 	}
@@ -946,7 +946,7 @@ func (p *Parser) PTRResource() (PTRResource, error) {
 	if !p.resHeaderValid || p.resHeaderType != TypePTR {
 		return PTRResource{}, ErrNotStarted
 	}
-	r, err := unpackPTRResource(p.msg, p.off)
+	r, err := unpackPTRResource(p.msg, p.off, p.resHeaderLength)
 	if err != nil {
 		return PTRResource{}, err
 	}
@@ -964,7 +964,7 @@ func (p *Parser) SOAResource() (SOAResource, error) {
 	if !p.resHeaderValid || p.resHeaderType != TypeSOA {
 		return SOAResource{}, ErrNotStarted
 	}
-	r, err := unpackSOAResource(p.msg, p.off)
+	r, err := unpackSOAResource(p.msg, p.off, p.resHeaderLength)
 	if err != nil {
 		return SOAResource{}, err
 	}
@@ -1000,7 +1000,7 @@ func (p *Parser) SRVResource() (SRVResource, error) {
 	if !p.resHeaderValid || p.resHeaderType != TypeSRV {
 		return SRVResource{}, ErrNotStarted
 	}
-	r, err := unpackSRVResource(p.msg, p.off)
+	r, err := unpackSRVResource(p.msg, p.off, p.resHeaderLength)
 	if err != nil {
 		return SRVResource{}, err
 	}
@@ -1018,7 +1018,7 @@ func (p *Parser) AResource() (AResource, error) {
 	if !p.resHeaderValid || p.resHeaderType != TypeA {
 		return AResource{}, ErrNotStarted
 	}
-	r, err := unpackAResource(p.msg, p.off)
+	r, err := unpackAResource(p.msg, p.off, p.resHeaderLength)
 	if err != nil {
 		return AResource{}, err
 	}
@@ -1036,7 +1036,7 @@ func (p *Parser) AAAAResource() (AAAAResource, error) {
 	if !p.resHeaderValid || p.resHeaderType != TypeAAAA {
 		return AAAAResource{}, ErrNotStarted
 	}
-	r, err := unpackAAAAResource(p.msg, p.off)
+	r, err := unpackAAAAResource(p.msg, p.off, p.resHeaderLength)
 	if err != nil {
 		return AAAAResource{}, err
 	}
@@ -1908,15 +1908,6 @@ func packBytes(msg []byte, field []byte) []byte {
 	return append(msg, field...)
 }
 
-func unpackBytes(msg []byte, off int, field []byte) (int, error) {
-	newOff := off + len(field)
-	if newOff > len(msg) {
-		return off, errBaseLen
-	}
-	copy(field, msg[off:newOff])
-	return newOff, nil
-}
-
 const nonEncodedNameMax = 254
 
 // A Name is a non-encoded and non-escaped domain name. It is used instead of strings to avoid
@@ -2188,32 +2179,32 @@ func unpackResourceBody(msg []byte, off int, hdr ResourceHeader) (ResourceBody, 
 	switch hdr.Type {
 	case TypeA:
 		var rb AResource
-		rb, err = unpackAResource(msg, off)
+		rb, err = unpackAResource(msg, off, hdr.Length)
 		r = &rb
 		name = "A"
 	case TypeNS:
 		var rb NSResource
-		rb, err = unpackNSResource(msg, off)
+		rb, err = unpackNSResource(msg, off, hdr.Length)
 		r = &rb
 		name = "NS"
 	case TypeCNAME:
 		var rb CNAMEResource
-		rb, err = unpackCNAMEResource(msg, off)
+		rb, err = unpackCNAMEResource(msg, off, hdr.Length)
 		r = &rb
 		name = "CNAME"
 	case TypeSOA:
 		var rb SOAResource
-		rb, err = unpackSOAResource(msg, off)
+		rb, err = unpackSOAResource(msg, off, hdr.Length)
 		r = &rb
 		name = "SOA"
 	case TypePTR:
 		var rb PTRResource
-		rb, err = unpackPTRResource(msg, off)
+		rb, err = unpackPTRResource(msg, off, hdr.Length)
 		r = &rb
 		name = "PTR"
 	case TypeMX:
 		var rb MXResource
-		rb, err = unpackMXResource(msg, off)
+		rb, err = unpackMXResource(msg, off, hdr.Length)
 		r = &rb
 		name = "MX"
 	case TypeTXT:
@@ -2223,12 +2214,12 @@ func unpackResourceBody(msg []byte, off int, hdr ResourceHeader) (ResourceBody, 
 		name = "TXT"
 	case TypeAAAA:
 		var rb AAAAResource
-		rb, err = unpackAAAAResource(msg, off)
+		rb, err = unpackAAAAResource(msg, off, hdr.Length)
 		r = &rb
 		name = "AAAA"
 	case TypeSRV:
 		var rb SRVResource
-		rb, err = unpackSRVResource(msg, off)
+		rb, err = unpackSRVResource(msg, off, hdr.Length)
 		r = &rb
 		name = "SRV"
 	case TypeSVCB:
@@ -2277,10 +2268,18 @@ func (r *CNAMEResource) GoString() string {
 	return "dnsmessage.CNAMEResource{CNAME: " + r.CNAME.GoString() + "}"
 }
 
-func unpackCNAMEResource(msg []byte, off int) (CNAMEResource, error) {
+func unpackCNAMEResource(msg []byte, off int, length uint16) (CNAMEResource, error) {
+	if int(length) > len(msg)-off {
+		return CNAMEResource{}, errResourceLen
+	}
+	bodyEnd := off + int(length)
 	var cname Name
-	if _, err := cname.unpack(msg, off); err != nil {
+	endOff, err := cname.unpack(msg[:bodyEnd], off)
+	if err != nil {
 		return CNAMEResource{}, err
+	}
+	if endOff != bodyEnd {
+		return CNAMEResource{}, errResourceLen
 	}
 	return CNAMEResource{cname}, nil
 }
@@ -2313,14 +2312,23 @@ func (r *MXResource) GoString() string {
 		"MX: " + r.MX.GoString() + "}"
 }
 
-func unpackMXResource(msg []byte, off int) (MXResource, error) {
+func unpackMXResource(msg []byte, off int, length uint16) (MXResource, error) {
+	if int(length) > len(msg)-off {
+		return MXResource{}, errResourceLen
+	}
+	bodyEnd := off + int(length)
+	msg = msg[:bodyEnd]
 	pref, off, err := unpackUint16(msg, off)
 	if err != nil {
 		return MXResource{}, &nestedError{"Pref", err}
 	}
 	var mx Name
-	if _, err := mx.unpack(msg, off); err != nil {
+	off, err = mx.unpack(msg, off)
+	if err != nil {
 		return MXResource{}, &nestedError{"MX", err}
+	}
+	if off != bodyEnd {
+		return MXResource{}, errResourceLen
 	}
 	return MXResource{pref, mx}, nil
 }
@@ -2344,10 +2352,18 @@ func (r *NSResource) GoString() string {
 	return "dnsmessage.NSResource{NS: " + r.NS.GoString() + "}"
 }
 
-func unpackNSResource(msg []byte, off int) (NSResource, error) {
+func unpackNSResource(msg []byte, off int, length uint16) (NSResource, error) {
+	if int(length) > len(msg)-off {
+		return NSResource{}, errResourceLen
+	}
+	bodyEnd := off + int(length)
 	var ns Name
-	if _, err := ns.unpack(msg, off); err != nil {
+	endOff, err := ns.unpack(msg[:bodyEnd], off)
+	if err != nil {
 		return NSResource{}, err
+	}
+	if endOff != bodyEnd {
+		return NSResource{}, errResourceLen
 	}
 	return NSResource{ns}, nil
 }
@@ -2371,10 +2387,18 @@ func (r *PTRResource) GoString() string {
 	return "dnsmessage.PTRResource{PTR: " + r.PTR.GoString() + "}"
 }
 
-func unpackPTRResource(msg []byte, off int) (PTRResource, error) {
+func unpackPTRResource(msg []byte, off int, length uint16) (PTRResource, error) {
+	if int(length) > len(msg)-off {
+		return PTRResource{}, errResourceLen
+	}
+	bodyEnd := off + int(length)
 	var ptr Name
-	if _, err := ptr.unpack(msg, off); err != nil {
+	endOff, err := ptr.unpack(msg[:bodyEnd], off)
+	if err != nil {
 		return PTRResource{}, err
+	}
+	if endOff != bodyEnd {
+		return PTRResource{}, errResourceLen
 	}
 	return PTRResource{ptr}, nil
 }
@@ -2428,7 +2452,12 @@ func (r *SOAResource) GoString() string {
 		"MinTTL: " + printUint32(r.MinTTL) + "}"
 }
 
-func unpackSOAResource(msg []byte, off int) (SOAResource, error) {
+func unpackSOAResource(msg []byte, off int, length uint16) (SOAResource, error) {
+	if int(length) > len(msg)-off {
+		return SOAResource{}, errResourceLen
+	}
+	bodyEnd := off + int(length)
+	msg = msg[:bodyEnd]
 	var ns Name
 	off, err := ns.unpack(msg, off)
 	if err != nil {
@@ -2454,9 +2483,12 @@ func unpackSOAResource(msg []byte, off int) (SOAResource, error) {
 	if err != nil {
 		return SOAResource{}, &nestedError{"Expire", err}
 	}
-	minTTL, _, err := unpackUint32(msg, off)
+	minTTL, off, err := unpackUint32(msg, off)
 	if err != nil {
 		return SOAResource{}, &nestedError{"MinTTL", err}
+	}
+	if off != bodyEnd {
+		return SOAResource{}, errResourceLen
 	}
 	return SOAResource{ns, mbox, serial, refresh, retry, expire, minTTL}, nil
 }
@@ -2497,18 +2529,18 @@ func (r *TXTResource) GoString() string {
 }
 
 func unpackTXTResource(msg []byte, off int, length uint16) (TXTResource, error) {
+	if int(length) > len(msg)-off {
+		return TXTResource{}, errResourceLen
+	}
+	bodyEnd := off + int(length)
+	msg = msg[:bodyEnd]
 	txts := make([]string, 0, 1)
-	for n := uint16(0); n < length; {
+	for off < bodyEnd {
 		var t string
 		var err error
 		if t, off, err = unpackText(msg, off); err != nil {
 			return TXTResource{}, &nestedError{"text", err}
 		}
-		// Check if we got too many bytes.
-		if length-n < uint16(len(t))+1 {
-			return TXTResource{}, errCalcLen
-		}
-		n += uint16(len(t)) + 1
 		txts = append(txts, t)
 	}
 	return TXTResource{txts}, nil
@@ -2548,7 +2580,12 @@ func (r *SRVResource) GoString() string {
 		"Target: " + r.Target.GoString() + "}"
 }
 
-func unpackSRVResource(msg []byte, off int) (SRVResource, error) {
+func unpackSRVResource(msg []byte, off int, length uint16) (SRVResource, error) {
+	if int(length) > len(msg)-off {
+		return SRVResource{}, errResourceLen
+	}
+	bodyEnd := off + int(length)
+	msg = msg[:bodyEnd]
 	priority, off, err := unpackUint16(msg, off)
 	if err != nil {
 		return SRVResource{}, &nestedError{"Priority", err}
@@ -2562,8 +2599,12 @@ func unpackSRVResource(msg []byte, off int) (SRVResource, error) {
 		return SRVResource{}, &nestedError{"Port", err}
 	}
 	var target Name
-	if _, err := target.unpack(msg, off); err != nil {
+	off, err = target.unpack(msg, off)
+	if err != nil {
 		return SRVResource{}, &nestedError{"Target", err}
+	}
+	if off != bodyEnd {
+		return SRVResource{}, errResourceLen
 	}
 	return SRVResource{priority, weight, port, target}, nil
 }
@@ -2588,11 +2629,12 @@ func (r *AResource) GoString() string {
 		"A: [4]byte{" + printByteSlice(r.A[:]) + "}}"
 }
 
-func unpackAResource(msg []byte, off int) (AResource, error) {
+func unpackAResource(msg []byte, off int, length uint16) (AResource, error) {
 	var a [4]byte
-	if _, err := unpackBytes(msg, off, a[:]); err != nil {
-		return AResource{}, err
+	if int(length) != len(a) || int(length) > len(msg)-off {
+		return AResource{}, errResourceLen
 	}
+	copy(a[:], msg[off:off+len(a)])
 	return AResource{a}, nil
 }
 
@@ -2616,11 +2658,12 @@ func (r *AAAAResource) pack(msg []byte, compression map[string]uint16, compressi
 	return packBytes(msg, r.AAAA[:]), nil
 }
 
-func unpackAAAAResource(msg []byte, off int) (AAAAResource, error) {
+func unpackAAAAResource(msg []byte, off int, length uint16) (AAAAResource, error) {
 	var aaaa [16]byte
-	if _, err := unpackBytes(msg, off, aaaa[:]); err != nil {
-		return AAAAResource{}, err
+	if int(length) != len(aaaa) || int(length) > len(msg)-off {
+		return AAAAResource{}, errResourceLen
 	}
+	copy(aaaa[:], msg[off:off+len(aaaa)])
 	return AAAAResource{aaaa}, nil
 }
 
@@ -2676,8 +2719,13 @@ func (r *OPTResource) GoString() string {
 }
 
 func unpackOPTResource(msg []byte, off int, length uint16) (OPTResource, error) {
+	if int(length) > len(msg)-off {
+		return OPTResource{}, errResourceLen
+	}
+	bodyEnd := off + int(length)
+	msg = msg[:bodyEnd]
 	var opts []Option
-	for oldOff := off; off < oldOff+int(length); {
+	for off < bodyEnd {
 		var err error
 		var o Option
 		o.Code, off, err = unpackUint16(msg, off)
@@ -2689,10 +2737,11 @@ func unpackOPTResource(msg []byte, off int, length uint16) (OPTResource, error) 
 		if err != nil {
 			return OPTResource{}, &nestedError{"Data", err}
 		}
-		o.Data = make([]byte, l)
-		if copy(o.Data, msg[off:]) != int(l) {
+		if int(l) > bodyEnd-off {
 			return OPTResource{}, &nestedError{"Data", errCalcLen}
 		}
+		o.Data = make([]byte, l)
+		copy(o.Data, msg[off:off+int(l)])
 		off += int(l)
 		opts = append(opts, o)
 	}
@@ -2722,12 +2771,13 @@ func (r *UnknownResource) GoString() string {
 }
 
 func unpackUnknownResource(recordType Type, msg []byte, off int, length uint16) (UnknownResource, error) {
+	if int(length) > len(msg)-off {
+		return UnknownResource{}, errResourceLen
+	}
 	parsed := UnknownResource{
 		Type: recordType,
 		Data: make([]byte, length),
 	}
-	if _, err := unpackBytes(msg, off, parsed.Data); err != nil {
-		return UnknownResource{}, err
-	}
+	copy(parsed.Data, msg[off:off+int(length)])
 	return parsed, nil
 }

@@ -186,11 +186,11 @@ func unpackSVCBResource(msg []byte, off int, length uint16) (SVCBResource, error
 	// Wire format reference: https://www.rfc-editor.org/rfc/rfc9460.html#section-2.2.
 	r := SVCBResource{}
 	paramsOff := off
-	bodyEnd := off + int(length)
-
-	if bodyEnd > len(msg) {
+	if int(length) > len(msg)-off {
 		return SVCBResource{}, errResourceLen
 	}
+	bodyEnd := off + int(length)
+	msg = msg[:bodyEnd]
 
 	var err error
 	if r.Priority, paramsOff, err = unpackUint16(msg, paramsOff); err != nil {
