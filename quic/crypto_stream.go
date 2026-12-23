@@ -9,7 +9,14 @@ package quic
 // https://www.rfc-editor.org/rfc/rfc9000.html#section-7.5-2
 //
 // 4096 is too small for real-world cases, however, so we allow more.
-const cryptoBufferSize = 1 << 20
+const (
+	cryptoBufferSize = 1 << 20
+
+	// maxCryptoRanges limits the number of disjoint out-of-order CRYPTO ranges
+	// buffered at once, preventing quadratic work in rangeset on heavily
+	// fragmented CRYPTO frames.
+	maxCryptoRanges = 256
+)
 
 // A cryptoStream is the stream of data passed in CRYPTO frames.
 // There is one cryptoStream per packet number space.
@@ -27,13 +34,19 @@ type cryptoStream struct {
 // handleCrypto processes data received in a CRYPTO frame.
 func (s *cryptoStream) handleCrypto(off int64, b []byte, f func([]byte) error) error {
 	end := off + int64(len(b))
-	if end-s.inset.min() > cryptoBufferSize {
+	if end-s.in.start > cryptoBufferSize {
 		return localTransportError{
 			code:   errCryptoBufferExceeded,
 			reason: "crypto buffer exceeded",
 		}
 	}
-	s.inset.add(off, end)
+	if end <= s.in.start || len(b) == 0 {
+		return nil
+	}
+	if off < s.in.start {
+		b = b[s.in.start-off:]
+		off = s.in.start
+	}
 	if off == s.in.start {
 		// Fast path: This is the next chunk of data in the stream,
 		// so just handle it immediately.
@@ -41,27 +54,28 @@ func (s *cryptoStream) handleCrypto(off int64, b []byte, f func([]byte) error) e
 			return err
 		}
 		s.in.discardBefore(end)
-	} else {
-		// This is either data we've already processed,
-		// data we can't process yet, or a mix of both.
-		s.in.writeAt(b, off)
+		s.inset.sub(0, end)
+		// Drain any buffered contiguous data that now starts at s.in.start.
+		if len(s.inset) == 0 || s.inset[0].start != s.in.start {
+			return nil
+		}
+		drainEnd := s.inset[0].end
+		err := s.in.read(s.in.start, int(drainEnd-s.in.start), f)
+		s.in.discardBefore(drainEnd)
+		s.inset.sub(0, drainEnd)
+		return err
 	}
-	// s.in.start is the next byte in sequence.
-	// If it's in s.inset, we have bytes to provide.
-	// If it isn't, we don't--we're either out of data,
-	// or only have data that comes after the next byte.
-	if !s.inset.contains(s.in.start) {
-		return nil
+	// Out-of-order data: buffer it until the missing prefix arrives.
+	s.inset.add(off, end)
+	if s.inset.numRanges() > maxCryptoRanges {
+		s.inset.sub(off, end)
+		return localTransportError{
+			code:   errCryptoBufferExceeded,
+			reason: "crypto buffer exceeded",
+		}
 	}
-	// size is the size of the first contiguous chunk of bytes
-	// that have not been processed yet.
-	size := int(s.inset[0].end - s.in.start)
-	if size <= 0 {
-		return nil
-	}
-	err := s.in.read(s.in.start, size, f)
-	s.in.discardBefore(s.inset[0].end)
-	return err
+	s.in.writeAt(b, off)
+	return nil
 }
 
 // write queues data for sending to the peer.
