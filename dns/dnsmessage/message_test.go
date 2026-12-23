@@ -1984,3 +1984,473 @@ func TestInvalidMessages(t *testing.T) {
 		})
 	}
 }
+
+func TestResourceLengthBoundary(t *testing.T) {
+	// Following A record (16 bytes): "." Type=A Class=IN TTL=60 RDLENGTH=4 1.2.3.4
+	nextARecord := []byte{
+		0x00,                   // Name: "."
+		0x00, 0x01,             // Type: A
+		0x00, 0x01,             // Class: IN
+		0x00, 0x00, 0x00, 0x3c, // TTL: 60
+		0x00, 0x04,             // RDLENGTH: 4
+		1, 2, 3, 4,             // RDATA: 1.2.3.4
+	}
+
+	makeAnswerMsg := func(rrType Type, rdata []byte, rdlen uint16, extra []byte) []byte {
+		var anCount byte = 1
+		if len(extra) > 0 {
+			anCount = 2
+		}
+		msg := []byte{
+			0x12, 0x34, 0x81, 0x80, // ID, Flags
+			0x00, 0x00, // QDCount
+			0x00, anCount, // ANCount
+			0x00, 0x00, // NSCount
+			0x00, 0x00, // ARCount
+			// Answer 1 header:
+			0x00,                                   // Name: "."
+			byte(rrType >> 8), byte(rrType),        // Type
+			0x00, 0x01,                             // Class: IN
+			0x00, 0x00, 0x00, 0x3c,                 // TTL: 60
+			byte(rdlen >> 8), byte(rdlen),          // RDLENGTH
+		}
+		msg = append(msg, rdata...)
+		msg = append(msg, extra...)
+		return msg
+	}
+
+	makeOPTMsg := func(optRData []byte, rdlen uint16, extra []byte) []byte {
+		var arCount byte = 1
+		if len(extra) > 0 {
+			arCount = 2
+		}
+		msg := []byte{
+			0x12, 0x34, 0x81, 0x80, // ID, Flags
+			0x00, 0x00, // QDCount
+			0x00, 0x00, // ANCount
+			0x00, 0x00, // NSCount
+			0x00, arCount, // ARCount
+			// OPT resource header:
+			0x00,                   // Name: "."
+			0x00, 0x29,             // Type: OPT
+			0x10, 0x00,             // Class: 4096
+			0x00, 0x00, 0x00, 0x00, // TTL
+			byte(rdlen >> 8), byte(rdlen), // RDLENGTH
+		}
+		msg = append(msg, optRData...)
+		msg = append(msg, extra...)
+		return msg
+	}
+
+	tests := []struct {
+		name     string
+		msg      []byte
+		section  string // "answer" or "additional"
+		parseOne func(*Parser) error
+	}{
+		{
+			name:    "A_rdlength_too_short_crosses_into_next_rr",
+			msg:     makeAnswerMsg(TypeA, []byte{9, 9}, 2, nextARecord),
+			section: "answer",
+			parseOne: func(p *Parser) error {
+				_, err := p.AResource()
+				return err
+			},
+		},
+		{
+			name:    "A_rdlength_too_long_trailing_bytes",
+			msg:     makeAnswerMsg(TypeA, []byte{1, 2, 3, 4, 5, 6}, 6, nil),
+			section: "answer",
+			parseOne: func(p *Parser) error {
+				_, err := p.AResource()
+				return err
+			},
+		},
+		{
+			name:    "AAAA_rdlength_too_short_crosses_into_next_rr",
+			msg:     makeAnswerMsg(TypeAAAA, []byte{1, 2, 3, 4}, 4, nextARecord),
+			section: "answer",
+			parseOne: func(p *Parser) error {
+				_, err := p.AAAAResource()
+				return err
+			},
+		},
+		{
+			name:    "AAAA_rdlength_too_long_trailing_bytes",
+			msg:     makeAnswerMsg(TypeAAAA, make([]byte, 18), 18, nil),
+			section: "answer",
+			parseOne: func(p *Parser) error {
+				_, err := p.AAAAResource()
+				return err
+			},
+		},
+		{
+			name:    "CNAME_rdlength_too_short_crosses_into_next_rr",
+			msg:     makeAnswerMsg(TypeCNAME, []byte{3, 'a'}, 2, nextARecord),
+			section: "answer",
+			parseOne: func(p *Parser) error {
+				_, err := p.CNAMEResource()
+				return err
+			},
+		},
+		{
+			name:    "CNAME_rdlength_trailing_bytes",
+			msg:     makeAnswerMsg(TypeCNAME, []byte{0x00, 0xaa, 0xbb}, 3, nil),
+			section: "answer",
+			parseOne: func(p *Parser) error {
+				_, err := p.CNAMEResource()
+				return err
+			},
+		},
+		{
+			name:    "NS_rdlength_too_short_crosses_into_next_rr",
+			msg:     makeAnswerMsg(TypeNS, []byte{3, 'n'}, 2, nextARecord),
+			section: "answer",
+			parseOne: func(p *Parser) error {
+				_, err := p.NSResource()
+				return err
+			},
+		},
+		{
+			name:    "PTR_rdlength_too_short_crosses_into_next_rr",
+			msg:     makeAnswerMsg(TypePTR, []byte{3, 'p'}, 2, nextARecord),
+			section: "answer",
+			parseOne: func(p *Parser) error {
+				_, err := p.PTRResource()
+				return err
+			},
+		},
+		{
+			name:    "MX_rdlength_missing_name_crosses_into_next_rr",
+			msg:     makeAnswerMsg(TypeMX, []byte{0x00, 0x0a}, 2, nextARecord),
+			section: "answer",
+			parseOne: func(p *Parser) error {
+				_, err := p.MXResource()
+				return err
+			},
+		},
+		{
+			name:    "SOA_rdlength_missing_timers_crosses_into_next_rr",
+			msg:     makeAnswerMsg(TypeSOA, []byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02}, 10, nextARecord),
+			section: "answer",
+			parseOne: func(p *Parser) error {
+				_, err := p.SOAResource()
+				return err
+			},
+		},
+		{
+			name:    "SRV_rdlength_missing_target_crosses_into_next_rr",
+			msg:     makeAnswerMsg(TypeSRV, []byte{0x00, 0x01, 0x00, 0x02, 0x00, 0x50}, 6, nextARecord),
+			section: "answer",
+			parseOne: func(p *Parser) error {
+				_, err := p.SRVResource()
+				return err
+			},
+		},
+		{
+			name:    "TXT_rdlength_exceeds_message",
+			msg:     makeAnswerMsg(TypeTXT, []byte{0x02, 'h', 'i'}, 0xffff, nil),
+			section: "answer",
+			parseOne: func(p *Parser) error {
+				_, err := p.TXTResource()
+				return err
+			},
+		},
+		{
+			name:    "SVCB_rdlength_missing_target_crosses_into_next_rr",
+			msg:     makeAnswerMsg(TypeSVCB, []byte{0x00, 0x01}, 2, nextARecord),
+			section: "answer",
+			parseOne: func(p *Parser) error {
+				_, err := p.SVCBResource()
+				return err
+			},
+		},
+		{
+			// OPT RDLENGTH is 2 (truncated inside 4-byte option header), followed by an A record.
+			name:    "OPT_option_header_crosses_rdlength_into_next_rr",
+			msg:     makeOPTMsg([]byte{0x00, 0x0a}, 2, nextARecord),
+			section: "additional",
+			parseOne: func(p *Parser) error {
+				_, err := p.OPTResource()
+				return err
+			},
+		},
+		{
+			// OPT RDLENGTH is 6, containing an option claiming 8 bytes of data (4+8=12 > 6),
+			// overflowing 6 bytes into the following A record.
+			name:    "OPT_option_data_crosses_rdlength_into_next_rr",
+			msg:     makeOPTMsg([]byte{0x00, 0x0a, 0x00, 0x08, 0xaa, 0xbb}, 6, nextARecord),
+			section: "additional",
+			parseOne: func(p *Parser) error {
+				_, err := p.OPTResource()
+				return err
+			},
+		},
+		{
+			// OPT RDLENGTH is 2 with trailing bytes (no second RR).
+			name:    "OPT_option_header_crosses_rdlength_into_trailing_bytes",
+			msg:     makeOPTMsg([]byte{0x00, 0x0a, 0x00, 0x02, 0xde, 0xad}, 2, nil),
+			section: "additional",
+			parseOne: func(p *Parser) error {
+				_, err := p.OPTResource()
+				return err
+			},
+		},
+		{
+			// OPT RDLENGTH exceeds remaining message bytes.
+			name:    "OPT_rdlength_exceeds_message",
+			msg:     makeOPTMsg([]byte{0x00, 0x0a, 0x00, 0x02, 0xde, 0xad}, 0xffff, nil),
+			section: "additional",
+			parseOne: func(p *Parser) error {
+				_, err := p.OPTResource()
+				return err
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var m Message
+			if err := m.Unpack(tc.msg); err == nil {
+				t.Errorf("Message.Unpack succeeded unexpectedly: answers=%#v additionals=%#v", m.Answers, m.Additionals)
+			}
+
+			var p Parser
+			if _, err := p.Start(tc.msg); err != nil {
+				t.Fatalf("Parser.Start: %v", err)
+			}
+			if err := p.SkipAllQuestions(); err != nil {
+				t.Fatalf("SkipAllQuestions: %v", err)
+			}
+			if tc.section == "answer" {
+				if _, err := p.AnswerHeader(); err != nil {
+					t.Fatalf("AnswerHeader: %v", err)
+				}
+			} else {
+				if err := p.SkipAllAnswers(); err != nil {
+					t.Fatalf("SkipAllAnswers: %v", err)
+				}
+				if err := p.SkipAllAuthorities(); err != nil {
+					t.Fatalf("SkipAllAuthorities: %v", err)
+				}
+				if _, err := p.AdditionalHeader(); err != nil {
+					t.Fatalf("AdditionalHeader: %v", err)
+				}
+			}
+			if err := tc.parseOne(&p); err == nil {
+				t.Errorf("Parser.<Type>Resource succeeded unexpectedly")
+			}
+		})
+	}
+}
+
+func TestCompressedResourceNamesRespectRDLENGTH(t *testing.T) {
+	// Verify valid backward DNS compression pointers in CNAME/NS/PTR/MX/SOA/SRV
+	// continue to unpack cleanly when bounded to RDLENGTH.
+	msg := Message{
+		Header: Header{Response: true, Authoritative: true},
+		Questions: []Question{{
+			Name:  MustNewName("sub.example.com."),
+			Type:  TypeA,
+			Class: ClassINET,
+		}},
+		Answers: []Resource{
+			{
+				ResourceHeader{Name: MustNewName("sub.example.com."), Type: TypeCNAME, Class: ClassINET},
+				&CNAMEResource{CNAME: MustNewName("alias.example.com.")},
+			},
+			{
+				ResourceHeader{Name: MustNewName("sub.example.com."), Type: TypeNS, Class: ClassINET},
+				&NSResource{NS: MustNewName("ns1.example.com.")},
+			},
+			{
+				ResourceHeader{Name: MustNewName("sub.example.com."), Type: TypePTR, Class: ClassINET},
+				&PTRResource{PTR: MustNewName("ptr.example.com.")},
+			},
+			{
+				ResourceHeader{Name: MustNewName("sub.example.com."), Type: TypeMX, Class: ClassINET},
+				&MXResource{Pref: 10, MX: MustNewName("mail.example.com.")},
+			},
+			{
+				ResourceHeader{Name: MustNewName("sub.example.com."), Type: TypeSOA, Class: ClassINET},
+				&SOAResource{
+					NS: MustNewName("ns1.example.com."), MBox: MustNewName("admin.example.com."),
+					Serial: 1, Refresh: 2, Retry: 3, Expire: 4, MinTTL: 5,
+				},
+			},
+			{
+				ResourceHeader{Name: MustNewName("sub.example.com."), Type: TypeSRV, Class: ClassINET},
+				&SRVResource{Priority: 1, Weight: 2, Port: 443, Target: MustNewName("srv.example.com.")},
+			},
+		},
+		Authorities: []Resource{},
+		Additionals: []Resource{},
+	}
+	wire, err := msg.Pack()
+	if err != nil {
+		t.Fatalf("Message.Pack: %v", err)
+	}
+	var got Message
+	if err := got.Unpack(wire); err != nil {
+		t.Fatalf("Message.Unpack: %v", err)
+	}
+	if !reflect.DeepEqual(got, msg) {
+		t.Fatalf("roundtrip mismatch:\ngot:  %#v\nwant: %#v", got, msg)
+	}
+
+	// Also verify a hand-encoded compressed SRV Target (backward pointer to Question at offset 12).
+	compressedSRV := []byte{
+		0x12, 0x34, 0x81, 0x80,
+		0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
+		// Question at offset 12: "example.com." Type=SRV Class=IN
+		7, 'e', 'x', 'a', 'm', 'p', 'l', 'e', 3, 'c', 'o', 'm', 0,
+		0x00, 0x21, 0x00, 0x01,
+		// Answer: pointer to offset 12, Type=SRV, Class=IN, TTL=60, RDLENGTH=12 (6B fixed + 4B "srv" + 2B ptr)
+		0xc0, 0x0c,
+		0x00, 0x21, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3c,
+		0x00, 0x0c,
+		0x00, 0x01, 0x00, 0x02, 0x01, 0xbb,
+		3, 's', 'r', 'v', 0xc0, 0x0c,
+	}
+	var srvMsg Message
+	if err := srvMsg.Unpack(compressedSRV); err != nil {
+		t.Fatalf("Message.Unpack(compressedSRV): %v", err)
+	}
+	wantSRV := &SRVResource{Priority: 1, Weight: 2, Port: 443, Target: MustNewName("srv.example.com.")}
+	if len(srvMsg.Answers) != 1 || !reflect.DeepEqual(srvMsg.Answers[0].Body, wantSRV) {
+		t.Fatalf("compressed SRV = %#v, want %#v", srvMsg.Answers, wantSRV)
+	}
+}
+
+func TestTruncatedResourceNoAllocs(t *testing.T) {
+	// Outer guard: truncated OPT RR (27 bytes) claiming RDLENGTH=65535 and option length=65535.
+	truncatedOPTOuter := []byte{
+		0x12, 0x34, 0x81, 0x80,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+		0x00, 0x00, 0x29, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00,
+		0xff, 0xff, // RDLENGTH: 65535
+		0x00, 0x0a, // Option Code: 10
+		0xff, 0xff, // Option Length: 65535
+	}
+	// Inner guard: OPT RR (27 bytes) with valid RDLENGTH=4 matching buffer size,
+	// but option length=65535 exceeding bodyEnd. Must reject without 64 KiB slice alloc.
+	truncatedOPTInner := []byte{
+		0x12, 0x34, 0x81, 0x80,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+		0x00, 0x00, 0x29, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00,
+		0x00, 0x04, // RDLENGTH: 4 (fits in buffer)
+		0x00, 0x0a, // Option Code: 10
+		0xff, 0xff, // Option Length: 65535 (exceeds RDLENGTH)
+	}
+	// Truncated Unknown RR (23 bytes) claiming RDLENGTH=65535.
+	truncatedUnknown := []byte{
+		0x12, 0x34, 0x81, 0x80,
+		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
+		0x00, 0xff, 0x52, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
+		0xff, 0xff, // RDLENGTH: 65535
+	}
+	// Truncated TXT RR (23 bytes) claiming RDLENGTH=65535.
+	truncatedTXT := []byte{
+		0x12, 0x34, 0x81, 0x80,
+		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x10, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
+		0xff, 0xff, // RDLENGTH: 65535
+	}
+
+	t.Run("OPTResource_outer_rdlength", func(t *testing.T) {
+		allocs := testing.AllocsPerRun(10, func() {
+			var p Parser
+			if _, err := p.Start(truncatedOPTOuter); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.SkipAllQuestions(); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.SkipAllAnswers(); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.SkipAllAuthorities(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.AdditionalHeader(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.OPTResource(); err == nil {
+				t.Fatal("OPTResource succeeded; want error")
+			}
+		})
+		if allocs != 0 {
+			t.Errorf("OPTResource outer guard on truncated input: got %v allocs, want 0", allocs)
+		}
+	})
+
+	t.Run("OPTResource_inner_option_len", func(t *testing.T) {
+		allocs := testing.AllocsPerRun(10, func() {
+			var p Parser
+			if _, err := p.Start(truncatedOPTInner); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.SkipAllQuestions(); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.SkipAllAnswers(); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.SkipAllAuthorities(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.AdditionalHeader(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.OPTResource(); err == nil {
+				t.Fatal("OPTResource succeeded; want error")
+			}
+		})
+		// At most 1 allocation for the wrapped nestedError; must not allocate the 64 KiB option slice.
+		if allocs > 1 {
+			t.Errorf("OPTResource inner guard on truncated option: got %v allocs, want <= 1", allocs)
+		}
+	})
+
+	t.Run("UnknownResource", func(t *testing.T) {
+		allocs := testing.AllocsPerRun(10, func() {
+			var p Parser
+			if _, err := p.Start(truncatedUnknown); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.SkipAllQuestions(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.AnswerHeader(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.UnknownResource(); err == nil {
+				t.Fatal("UnknownResource succeeded; want error")
+			}
+		})
+		if allocs != 0 {
+			t.Errorf("UnknownResource on truncated input: got %v allocs, want 0", allocs)
+		}
+	})
+
+	t.Run("TXTResource", func(t *testing.T) {
+		allocs := testing.AllocsPerRun(10, func() {
+			var p Parser
+			if _, err := p.Start(truncatedTXT); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.SkipAllQuestions(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.AnswerHeader(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.TXTResource(); err == nil {
+				t.Fatal("TXTResource succeeded; want error")
+			}
+		})
+		if allocs != 0 {
+			t.Errorf("TXTResource on truncated input: got %v allocs, want 0", allocs)
+		}
+	})
+}
