@@ -253,7 +253,7 @@ func (s *connIDState) setPeerActiveConnIDLimit(c *Conn, lim int64) error {
 }
 
 func (s *connIDState) issueLocalIDs(c *Conn) error {
-	toIssue := min(int(s.peerActiveConnIDLimit), maxPeerActiveConnIDLimit)
+	toIssue := int(min(s.peerActiveConnIDLimit, maxPeerActiveConnIDLimit))
 	for i := range s.local {
 		if s.local[i].seq != -1 {
 			toIssue--
@@ -518,8 +518,7 @@ func (s *connIDState) handleRetireConnID(c *Conn, seq int64) error {
 			break
 		}
 	}
-	s.issueLocalIDs(c)
-	return nil
+	return s.issueLocalIDs(c)
 }
 
 func (s *connIDState) ackOrLossNewConnectionID(pnum packetNumber, seq int64, fate packetFate) {
