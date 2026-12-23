@@ -581,6 +581,51 @@ func testConnCryptoBufferSizeExceeded(t *testing.T) {
 		})
 }
 
+func TestConnCryptoBufferBypassAndFragmentation(t *testing.T) {
+	synctestSubtest(t, "buffer_limit_bypass", func(t *testing.T) {
+		tc := newTestConn(t, serverSide)
+		tc.ignoreFrame(frameTypeAck)
+
+		tc.writeFrames(packetTypeInitial,
+			debugFrameCrypto{
+				off:  cryptoBufferSize - 1,
+				data: []byte{0},
+			})
+		tc.wantIdle("first frame within cryptoBufferSize")
+
+		tc.writeFrames(packetTypeInitial,
+			debugFrameCrypto{
+				off:  cryptoBufferSize,
+				data: []byte{0},
+			})
+		tc.wantFrame("server closes connection after client exceeds CRYPTO buffer",
+			packetTypeInitial, debugFrameConnectionCloseTransport{
+				code: errCryptoBufferExceeded,
+			})
+	})
+
+	synctestSubtest(t, "excessive_out_of_order_ranges", func(t *testing.T) {
+		tc := newTestConn(t, serverSide)
+		tc.ignoreFrame(frameTypeAck)
+
+		var frames []debugFrame
+		for i := maxCryptoRanges + 1; i >= 1; i-- {
+			frames = append(frames, debugFrameCrypto{
+				off:  int64(2 * i),
+				data: []byte{0},
+			})
+			if len(frames) == 64 || i == 1 {
+				tc.writeFrames(packetTypeInitial, frames...)
+				frames = frames[:0]
+			}
+		}
+		tc.wantFrame("server closes connection on excessive fragmented CRYPTO ranges",
+			packetTypeInitial, debugFrameConnectionCloseTransport{
+				code: errCryptoBufferExceeded,
+			})
+	})
+}
+
 func TestConnAEADLimitReached(t *testing.T) {
 	synctest.Test(t, testConnAEADLimitReached)
 }
