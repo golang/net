@@ -912,3 +912,48 @@ func testConnIDAllocationsForPath(t *testing.T) {
 		{path1, nil},
 	})
 }
+
+func TestConnIDPeerLargeActiveConnIDLimit(t *testing.T) {
+	for _, side := range []connSide{
+		clientSide,
+		serverSide,
+	} {
+		for _, lim := range []int64{
+			int64(1) << 31,
+			int64(1) << 32,
+			int64(1)<<62 - 1,
+		} {
+			name := fmt.Sprintf("%v/limit=%d", side, lim)
+			synctestSubtest(t, name, func(t *testing.T) {
+				tc := newTestConn(t, side, func(p *transportParameters) {
+					p.activeConnIDLimit = lim
+				})
+				tc.uncheckedHandshake()
+				tc.ignoreFrame(frameTypeAck)
+
+				// Peer retires the initial local connection ID and triggers
+				// connIDState.appendFrames via a remote connection ID retirement.
+				tc.writeFrames(packetType1RTT,
+					debugFrameRetireConnectionID{
+						seq: 0,
+					},
+					debugFrameNewConnectionID{
+						seq:           2,
+						retirePriorTo: 1,
+						connID:        testPeerConnID(2),
+					})
+				tc.wantFrame("provide replacement connection ID after retiring seq 0",
+					packetType1RTT, debugFrameNewConnectionID{
+						seq:           4,
+						retirePriorTo: 1,
+						connID:        testLocalConnID(4),
+						token:         testLocalStatelessResetToken(4),
+					})
+				tc.wantFrame("retire peer connection ID 0",
+					packetType1RTT, debugFrameRetireConnectionID{
+						seq: 0,
+					})
+			})
+		}
+	}
+}
