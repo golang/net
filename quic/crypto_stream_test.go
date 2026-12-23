@@ -5,7 +5,9 @@
 package quic
 
 import (
+	"bytes"
 	"crypto/rand"
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -275,4 +277,92 @@ func TestCryptoStreamSends(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCryptoStreamBufferLimits(t *testing.T) {
+	wantErr := localTransportError{
+		code:   errCryptoBufferExceeded,
+		reason: "crypto buffer exceeded",
+	}
+
+	t.Run("out_of_order_offset_limit", func(t *testing.T) {
+		var s cryptoStream
+		// Buffer one byte at the very end of the allowed window.
+		if err := s.handleCrypto(cryptoBufferSize-1, []byte{1}, func([]byte) error {
+			t.Fatal("unexpected delivery before offset 0")
+			return nil
+		}); err != nil {
+			t.Fatalf("handleCrypto(cryptoBufferSize-1) = %v, want nil", err)
+		}
+		// Sending another byte past cryptoBufferSize while offset 0 is still missing
+		// must fail with CRYPTO_BUFFER_EXCEEDED rather than shifting the window.
+		err := s.handleCrypto(cryptoBufferSize, []byte{2}, func([]byte) error {
+			t.Fatal("unexpected delivery")
+			return nil
+		})
+		if !errors.Is(err, wantErr) {
+			t.Fatalf("handleCrypto(cryptoBufferSize) = %v, want %v", err, wantErr)
+		}
+	})
+
+	t.Run("consumed_data_advances_limit", func(t *testing.T) {
+		var s cryptoStream
+		var got int64
+		chunk := make([]byte, 1<<16)
+		for off := int64(0); off < cryptoBufferSize+int64(len(chunk)); off += int64(len(chunk)) {
+			if err := s.handleCrypto(off, chunk, func(b []byte) error {
+				got += int64(len(b))
+				return nil
+			}); err != nil {
+				t.Fatalf("handleCrypto(off=%d) = %v, want nil", off, err)
+			}
+		}
+		if want := int64(cryptoBufferSize + len(chunk)); got != want {
+			t.Fatalf("delivered %d bytes, want %d", got, want)
+		}
+	})
+
+	t.Run("out_of_order_range_limit", func(t *testing.T) {
+		var s cryptoStream
+		// Buffer maxCryptoRanges disjoint 1-byte out-of-order frames.
+		for i := maxCryptoRanges; i >= 1; i-- {
+			off := int64(2 * i)
+			if err := s.handleCrypto(off, []byte{byte(off)}, func([]byte) error {
+				t.Fatal("unexpected delivery before offset 0")
+				return nil
+			}); err != nil {
+				t.Fatalf("handleCrypto(off=%d) = %v, want nil", off, err)
+			}
+		}
+		// One more disjoint out-of-order range must be rejected.
+		if err := s.handleCrypto(int64(2*(maxCryptoRanges+1)), []byte{0xff}, func([]byte) error {
+			t.Fatal("unexpected delivery")
+			return nil
+		}); !errors.Is(err, wantErr) {
+			t.Fatalf("handleCrypto exceeding range limit = %v, want %v", err, wantErr)
+		}
+		// Filling the missing bytes must still coalesce and deliver everything in order.
+		want := make([]byte, 2*maxCryptoRanges+1)
+		for i := range want {
+			want[i] = byte(i)
+		}
+		var got []byte
+		deliver := func(b []byte) error {
+			got = append(got, b...)
+			return nil
+		}
+		// Fill odd offsets first (each coalesces two ranges, staying within limit).
+		for i := 1; i < maxCryptoRanges; i++ {
+			off := int64(2*i + 1)
+			if err := s.handleCrypto(off, []byte{byte(off)}, deliver); err != nil {
+				t.Fatalf("handleCrypto coalescing off=%d: %v", off, err)
+			}
+		}
+		if err := s.handleCrypto(0, []byte{0, 1}, deliver); err != nil {
+			t.Fatalf("handleCrypto(0, [0,1]) = %v", err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("delivered %d bytes (match=%v), want %d bytes", len(got), bytes.Equal(got, want), len(want))
+		}
+	})
 }
