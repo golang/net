@@ -418,3 +418,54 @@ func TestPutRequest(t *testing.T) {
 		}
 	}
 }
+
+func TestHostCaseInsensitive(t *testing.T) {
+	// Host names are case-insensitive: RFC 3986, Section 3.2.2.
+	const (
+		same  = "http://DAV.Example.org:8080"
+		other = "http://other.example.org:8080"
+	)
+	testCases := []struct {
+		method string
+		header string
+		value  string // %s is replaced by the lock token
+		want   int
+	}{
+		{"COPY", "Destination", same + "/dst", http.StatusCreated},
+		{"COPY", "Destination", other + "/dst", http.StatusBadGateway},
+		{"MOVE", "Destination", same + "/dst", http.StatusCreated},
+		{"MOVE", "Destination", other + "/dst", http.StatusBadGateway},
+		{"DELETE", "If", "<" + same + "/src> (<%s>)", http.StatusNoContent},
+		{"DELETE", "If", "<" + other + "/src> (<%s>)", http.StatusPreconditionFailed},
+	}
+	for _, tc := range testCases {
+		h := &Handler{
+			FileSystem: NewMemFS(),
+			LockSystem: NewMemLS(),
+		}
+		do := func(method, body, header, value string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(method, "http://dav.example.org:8080/src", strings.NewReader(body))
+			if header != "" {
+				req.Header.Set(header, value)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			return rec
+		}
+		if rec := do("PUT", "ABC\n", "", ""); rec.Code != http.StatusCreated {
+			t.Fatalf("PUT: got status code %d, want %d", rec.Code, http.StatusCreated)
+		}
+		value := tc.value
+		if tc.header == "If" {
+			rec := do("LOCK", `<D:lockinfo xmlns:D="DAV:"><D:lockscope><D:exclusive/></D:lockscope>`+
+				`<D:locktype><D:write/></D:locktype></D:lockinfo>`, "", "")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("LOCK: got status code %d, want %d", rec.Code, http.StatusOK)
+			}
+			value = fmt.Sprintf(value, strings.Trim(rec.Header().Get("Lock-Token"), "<>"))
+		}
+		if rec := do(tc.method, "", tc.header, value); rec.Code != tc.want {
+			t.Errorf("%s with %s %q: got status code %d, want %d", tc.method, tc.header, value, rec.Code, tc.want)
+		}
+	}
+}
