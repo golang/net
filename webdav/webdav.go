@@ -165,7 +165,7 @@ func (h *Handler) confirmLocks(r *http.Request, src, dst string) (release func()
 			if err != nil {
 				continue
 			}
-			if u.Host != r.Host {
+			if !strings.EqualFold(u.Host, r.Host) {
 				continue
 			}
 			lsrc, status, err = h.stripPrefix(u.Path)
@@ -346,7 +346,7 @@ func (h *Handler) handleCopyMove(w http.ResponseWriter, r *http.Request) (status
 	if err != nil {
 		return http.StatusBadRequest, errInvalidDestination
 	}
-	if u.Host != "" && u.Host != r.Host {
+	if u.Host != "" && !strings.EqualFold(u.Host, r.Host) {
 		return http.StatusBadGateway, errInvalidDestination
 	}
 
