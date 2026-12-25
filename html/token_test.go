@@ -1199,3 +1199,46 @@ func TestUnicodeAttributeCase(t *testing.T) {
 		t.Errorf("expected attribute key to be 'Ä', got %s", tok.Attr[1].Key)
 	}
 }
+
+func TestTagBytes(t *testing.T) {
+	for _, nul := range []string{"", "\x00", "\x00\x00"} {
+		src := "<X" + nul + "Y A" + nul + "B='v" + nul + "&amp;\r\n' C=d>"
+		repl := strings.Repeat("\ufffd", len(nul))
+		name := "x" + repl + "y"
+		attrs := []Attribute{{"", "a" + repl + "b", "v" + repl + "&\n"}, {"", "c", "d"}}
+
+		nodes, err := ParseFragment(strings.NewReader(src), &Node{Type: ElementNode, DataAtom: atom.Div, Data: "div"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(nodes) != 1 || nodes[0].Data != name || !slices.Equal(nodes[0].Attr, attrs) {
+			t.Errorf("ParseFragment(%q): want %q with attributes %v", src, name, attrs)
+		}
+
+		z := NewTokenizer(strings.NewReader(src))
+		if z.Next() != StartTagToken {
+			t.Fatalf("expected start tag for %q", src)
+		}
+		raw := z.Raw()
+		tag, _ := z.TagName()
+		key, val, _ := z.TagAttr()
+		if string(tag) != name || string(key) != attrs[0].Key || string(val) != attrs[0].Val {
+			t.Fatalf("%q: got tag %q, key %q, value %q", src, tag, key, val)
+		}
+		tag[0], key[0], val[0] = '!', '!', '!'
+		if string(raw) != src {
+			t.Errorf("Raw changed from %q to %q", src, raw)
+		}
+	}
+}
+
+func BenchmarkParseAttributes(b *testing.B) {
+	const input = `<DIV class="item" data-id="42" title="A &amp; B" hidden></DIV>`
+	src := strings.Repeat(input, 100)
+	b.SetBytes(int64(len(src)))
+	for b.Loop() {
+		if _, err := Parse(strings.NewReader(src)); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
