@@ -2241,6 +2241,7 @@ func (p *parser) parse() (err error) {
 			err = fmt.Errorf("%s", panicErr)
 		}
 	}()
+	p.tokenizer.inParser = true
 	// Iterate until EOF. Any other error will cause an early return.
 	for err != io.EOF {
 		// CDATA sections are allowed only in foreign content.
