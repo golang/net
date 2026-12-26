@@ -174,13 +174,9 @@ func (p *mmsgTmpsPool) Get() *mmsgTmps {
 	m := p.p.Get().(*mmsgTmps)
 	// Clear fields up to the len (not the cap) of the slice,
 	// assuming that the previous caller only used that many elements.
-	for i := range m.packer.sockaddrs {
-		m.packer.sockaddrs[i] = 0
-	}
+	clear(m.packer.sockaddrs)
 	m.packer.sockaddrs = m.packer.sockaddrs[:0]
-	for i := range m.packer.vs {
-		m.packer.vs[i] = iovec{}
-	}
+	clear(m.packer.vs)
 	m.packer.vs = m.packer.vs[:0]
 	for i := range m.packer.hs {
 		m.packer.hs[i].Len = 0
