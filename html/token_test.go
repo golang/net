@@ -1199,3 +1199,101 @@ func TestUnicodeAttributeCase(t *testing.T) {
 		t.Errorf("expected attribute key to be 'Ä', got %s", tok.Attr[1].Key)
 	}
 }
+
+func TestNewTokenizerFragment(t *testing.T) {
+	tests := []struct {
+		name       string
+		contextTag string
+		input      string
+		want       []Token
+	}{
+		{
+			name:       "title ignores end tag",
+			contextTag: "title",
+			input:      "x</title><script>alert(1)</script>",
+			want: []Token{
+				{Type: TextToken, Data: "x</title><script>alert(1)</script>"},
+			},
+		},
+		{
+			name:       "textarea ignores end tag",
+			contextTag: "textarea",
+			input:      "x</textarea><script>alert(1)</script>",
+			want: []Token{
+				{Type: TextToken, Data: "x</textarea><script>alert(1)</script>"},
+			},
+		},
+		{
+			name:       "uppercase TITLE unescapes entities",
+			contextTag: "TITLE",
+			input:      "&amp;</TITLE>&lt;b&gt;hi&lt;/b&gt;",
+			want: []Token{
+				{Type: TextToken, Data: "&</TITLE><b>hi</b>"},
+			},
+		},
+		{
+			name:       "textarea NUL and newline handling",
+			contextTag: "TEXTAREA",
+			input:      "a\x00b&#0;c\r\nd&#13;e",
+			want: []Token{
+				{Type: TextToken, Data: "a\ufffdb\ufffdc\nd\re"},
+			},
+		},
+		{
+			name:       "empty title fragment",
+			contextTag: "title",
+			input:      "",
+			want:       nil,
+		},
+		{
+			name:       "empty textarea fragment",
+			contextTag: "textarea",
+			input:      "",
+			want:       nil,
+		},
+		{
+			name:       "empty plaintext fragment",
+			contextTag: "plaintext",
+			input:      "",
+			want:       nil,
+		},
+		{
+			name:       "plaintext does not unescape entities",
+			contextTag: "plaintext",
+			input:      "</plaintext>&amp;<b>",
+			want: []Token{
+				{Type: TextToken, Data: "</plaintext>&amp;<b>"},
+			},
+		},
+		{
+			name:       "literal rcdata tag is not sentinel",
+			contextTag: "rcdata",
+			input:      "a<b>c</b>",
+			want: []Token{
+				{Type: TextToken, Data: "a"},
+				{Type: StartTagToken, DataAtom: atom.B, Data: "b"},
+				{Type: TextToken, Data: "c"},
+				{Type: EndTagToken, DataAtom: atom.B, Data: "b"},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			z := NewTokenizerFragment(strings.NewReader(tc.input), tc.contextTag)
+			var got []Token
+			for {
+				if z.Next() == ErrorToken {
+					if err := z.Err(); err != io.EOF {
+						t.Fatalf("unexpected error: %v", err)
+					}
+					break
+				}
+				got = append(got, z.Token())
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("NewTokenizerFragment(%q, %q)\ngot:  %#v\nwant: %#v", tc.input, tc.contextTag, got, tc.want)
+			}
+		})
+	}
+}

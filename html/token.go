@@ -161,7 +161,9 @@ type Tokenizer struct {
 	// rawTag is the "script" in "</script>" that closes the next token. If
 	// non-empty, the subsequent call to Next will return a raw or RCDATA text
 	// token: one that treats "<p>" as text instead of an element.
-	// rawTag's contents are lower-cased.
+	// rawTag's contents are lower-cased. The special values "plaintext" and
+	// "rcdata" indicate that no end tag closes the token and all remaining
+	// input up to EOF should be consumed as raw text or RCDATA, respectively.
 	rawTag string
 	// textIsRaw is whether the current text token's data is not escaped.
 	textIsRaw bool
@@ -1040,19 +1042,23 @@ func (z *Tokenizer) Next() TokenType {
 		return z.tt
 	}
 	if z.rawTag != "" {
-		if z.rawTag == "plaintext" {
+		if z.rawTag == "plaintext" || z.rawTag == "rcdata" {
 			// Read everything up to EOF.
 			for z.err == nil {
 				z.readByte()
 			}
 			z.data.end = z.raw.end
-			z.textIsRaw = true
+			z.textIsRaw = z.rawTag == "plaintext"
 		} else {
 			z.readRawOrRCDATA()
 		}
 		if z.data.end > z.data.start {
 			z.tt = TextToken
 			z.convertNUL = true
+			return z.tt
+		}
+		if z.err != nil {
+			z.tt = ErrorToken
 			return z.tt
 		}
 	}
@@ -1310,10 +1316,12 @@ func NewTokenizerFragment(r io.Reader, contextTag string) *Tokenizer {
 		//    fewer state transitions.
 		//
 		// As such we just set everything to plaintext, which makes some complex parsing
-		// cases somewhat simpler.
+		// cases somewhat simpler. RCDATA (title and textarea) also has no appropriate
+		// end tag token in the fragment case, differing from PLAINTEXT only in that
+		// character references are still unescaped.
 		switch s := strings.ToLower(contextTag); s {
 		case "title", "textarea":
-			z.rawTag = s
+			z.rawTag = "rcdata"
 		case "style", "xmp", "iframe", "noembed", "noframes", "script", "noscript", "plaintext":
 			z.rawTag = "plaintext"
 		}

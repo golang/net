@@ -1,0 +1,39 @@
+#data
+x</title><script>alert(1)</script>
+#errors
+#document-fragment
+title
+#document
+| "x</title><script>alert(1)</script>"
+
+#data
+</title><style></title><script>alert(1)</script></style>
+#errors
+#document-fragment
+title
+#document
+| "</title><style></title><script>alert(1)</script></style>"
+
+#data
+x</textarea><script>alert(1)</script>
+#errors
+#document-fragment
+textarea
+#document
+| "x</textarea><script>alert(1)</script>"
+
+#data
+&amp;</title>&lt;script&gt;alert(1)&lt;/script&gt;
+#errors
+#document-fragment
+title
+#document
+| "&</title><script>alert(1)</script>"
+
+#data
+&amp;</textarea>&lt;script&gt;alert(1)&lt;/script&gt;
+#errors
+#document-fragment
+textarea
+#document
+| "&</textarea><script>alert(1)</script>"
