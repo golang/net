@@ -251,6 +251,13 @@ func TestParseHeader(t *testing.T) {
 		if !reflect.DeepEqual(h, tt.Header) {
 			t.Fatalf("got %#v; want %#v", h, tt.Header)
 		}
+		rh := &Header{Options: []byte{0xde, 0xad, 0xbe, 0xef}}
+		if err := rh.Parse(wh); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(rh.Options, tt.Header.Options) {
+			t.Fatalf("got options %#v; want %#v", rh.Options, tt.Header.Options)
+		}
 		s := h.String()
 		if strings.Contains(s, ",") {
 			t.Fatalf("should be space-separated values: %s", s)
