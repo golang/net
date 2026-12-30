@@ -99,7 +99,7 @@ func decode(encoded string) (string, error) {
 		bias = adapt(i-oldI, x, oldI == 0)
 		n += i / x
 		i %= x
-		if n < 0 || n > utf8.MaxRune {
+		if n < 0 || n > utf8.MaxRune || (n >= 0xd800 && n <= 0xdfff) {
 			return "", punyError(encoded)
 		}
 		output = append(output, 0)
