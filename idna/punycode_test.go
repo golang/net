@@ -196,3 +196,11 @@ func TestPunycodeErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodeRejectsSurrogates(t *testing.T) {
+for _, tc := range []string{"a-qc4g", "a-po7g"} {
+if got, err := decode(tc); err == nil {
+t.Errorf("decode(%q) = %q, nil; want non-nil error", tc, got)
+}
+}
+}
