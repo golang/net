@@ -791,6 +791,60 @@ func TestSaveBufLimit(t *testing.T) {
 	}
 }
 
+// Issue golang/go#84073: an encoder may send two dynamic table size
+// updates at the start of a header block (RFC 7541, Section 4.2).
+func TestDynamicSizeUpdateTwiceAtStart(t *testing.T) {
+	var buf bytes.Buffer
+	enc := NewEncoder(&buf)
+	var got []HeaderField
+	d := NewDecoder(4096, func(f HeaderField) { got = append(got, f) })
+
+	enc.WriteField(HeaderField{Name: "x-custom", Value: "value"})
+	if _, err := d.Write(buf.Bytes()); err != nil {
+		t.Fatalf("first block: %v", err)
+	}
+	if err := d.Close(); err != nil {
+		t.Fatalf("first block: Close: %v", err)
+	}
+
+	// Lower and raise the size between two blocks. The encoder signals
+	// the smallest size and then the final one.
+	buf.Reset()
+	got = nil
+	enc.SetMaxDynamicTableSize(1024)
+	enc.SetMaxDynamicTableSize(4096)
+	enc.WriteField(HeaderField{Name: ":method", Value: "GET"})
+	if _, err := d.Write(buf.Bytes()); err != nil {
+		t.Fatalf("second block: %v", err)
+	}
+	if err := d.Close(); err != nil {
+		t.Fatalf("second block: Close: %v", err)
+	}
+	want := []HeaderField{{Name: ":method", Value: "GET"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("second block: got %v; want %v", got, want)
+	}
+
+	// The updates may also arrive in separate writes.
+	buf.Reset()
+	got = nil
+	enc.SetMaxDynamicTableSize(1024)
+	enc.SetMaxDynamicTableSize(4096)
+	enc.WriteField(HeaderField{Name: ":method", Value: "GET"})
+	b := buf.Bytes()
+	for i := range b {
+		if _, err := d.Write(b[i : i+1]); err != nil {
+			t.Fatalf("third block, byte %d: %v", i, err)
+		}
+	}
+	if err := d.Close(); err != nil {
+		t.Fatalf("third block: Close: %v", err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("third block: got %v; want %v", got, want)
+	}
+}
+
 func TestDynamicSizeUpdate(t *testing.T) {
 	var buf bytes.Buffer
 	enc := NewEncoder(&buf)
