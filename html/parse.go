@@ -488,6 +488,12 @@ func (p *parser) resetInsertionMode() {
 		case a.Template:
 			// TODO: remove this divergence from the HTML5 spec.
 			if n.Namespace != "" {
+				if last {
+					// A fragment's context element in another
+					// namespace is not a template element.
+					p.im = inBodyIM
+					return
+				}
 				continue
 			}
 			p.im = p.templateStack.top()

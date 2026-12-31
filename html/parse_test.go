@@ -484,6 +484,36 @@ func TestParseFragmentForeignContentTemplates(t *testing.T) {
 	}
 }
 
+func TestParseFragmentForeignTemplateContext(t *testing.T) {
+	tests := []struct {
+		namespace string
+		src       string
+		want      string
+	}{
+		{"svg", "<html>", "<html></html>"},
+		{"svg", "x<p>a</p>", "x<p>a</p>"},
+		{"math", "<mi>1</mi>", "<mi>1</mi>"},
+		{"math", "", ""},
+	}
+	for _, tc := range tests {
+		context := &Node{Type: ElementNode, Data: "template", DataAtom: atom.Template, Namespace: tc.namespace}
+		nodes, err := ParseFragment(strings.NewReader(tc.src), context)
+		if err != nil {
+			t.Errorf("ParseFragment(%q) in %s template: %v", tc.src, tc.namespace, err)
+			continue
+		}
+		var b strings.Builder
+		for _, n := range nodes {
+			if err := Render(&b, n); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := b.String(); got != tc.want {
+			t.Errorf("ParseFragment(%q) in %s template = %q, want %q", tc.src, tc.namespace, got, tc.want)
+		}
+	}
+}
+
 func TestSearchTagClosesP(t *testing.T) {
 	data := `<p>Unclosed paragraph<search>Search content</search>`
 	node, err := Parse(strings.NewReader(data))
