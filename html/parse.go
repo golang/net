@@ -2247,7 +2247,12 @@ func (p *parser) parse() (err error) {
 		n := p.oe.top()
 		p.tokenizer.AllowCDATA(n != nil && n.Namespace != "")
 		// Read and parse the next token.
-		p.tokenizer.Next()
+		if p.tokenizer.Next() == CommentToken && string(p.tokenizer.Raw()) == "</>" {
+			// The tokenizer reports "</>" as an empty comment so that Raw
+			// covers every input byte, but the specification ignores it
+			// (a missing-end-tag-name parse error).
+			continue
+		}
 		p.tok = p.tokenizer.Token()
 		if p.tok.Type == ErrorToken {
 			err = p.tokenizer.Err()
