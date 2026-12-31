@@ -307,6 +307,21 @@ var tokenTests = []tokenTest{
 		"<!DOCtype",
 		"<!DOCTYPE >",
 	},
+	{
+		"DOCTYPE name with NUL",
+		"<!DOCTYPE ht\x00ml>",
+		"<!DOCTYPE ht\uFFFDml>",
+	},
+	{
+		"DOCTYPE identifiers with NUL",
+		"<!DOCTYPE html PUBLIC \" \x00x\" ' \x00y'>",
+		"<!DOCTYPE html PUBLIC &#34; \uFFFDx&#34; &#39; \uFFFDy&#39;>",
+	},
+	{
+		"DOCTYPE with NUL at EOF",
+		"<!DOCTYPE ht\x00c",
+		"<!DOCTYPE ht\uFFFDc>",
+	},
 	// XML processing instructions.
 	{
 		"XML processing instruction",
