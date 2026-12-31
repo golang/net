@@ -31,6 +31,9 @@ func decodePacketNumber(largest, truncated packetNumber, numLenInBytes int) pack
 	if candidate > expected+hwin && candidate >= win {
 		return candidate - win
 	}
+	if candidate > maxPacketNumber {
+		return candidate - win
+	}
 	return candidate
 }
 
