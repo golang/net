@@ -261,6 +261,21 @@ var tokenTests = []tokenTest{
 		"<script>a</style>",
 		"<script>$a&lt;/style&gt;",
 	},
+	// https://github.com/golang/go/issues/84270
+	// A '<' followed by a non-letter in the script data escaped state
+	// must stay in that state, so the following "<script>" enters the
+	// double-escaped state and the first "</script>" does not close
+	// the element (the "<img>" remains script text, not a tag).
+	{
+		"escaped script, '<' followed by space",
+		`<script><!--< <script></script><img src="a"></script>`,
+		`<script>$&lt;!--&lt; &lt;script&gt;&lt;/script&gt;&lt;img src=&#34;a&#34;&gt;$</script>`,
+	},
+	{
+		"escaped script, '<' followed by letter",
+		`<script><!--<x <script></script><img src="a"></script>`,
+		`<script>$&lt;!--&lt;x &lt;script&gt;&lt;/script&gt;&lt;img src=&#34;a&#34;&gt;$</script>`,
+	},
 	{
 		"style element with entity",
 		"<style>&apos;",
