@@ -1,0 +1,21 @@
+#data
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN"><p><table>
+#errors
+#document
+| <!DOCTYPE html "-//W3C//DTD HTML 4.01//EN" "">
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|     <table>
+
+#data
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"><p><table>
+#errors
+#document
+| <!DOCTYPE html "-//W3C//DTD HTML 4.01 Transitional//EN" "">
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       <table>
